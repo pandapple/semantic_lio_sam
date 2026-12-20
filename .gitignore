@@ -23,3 +23,7 @@ src/semantic_LIO_SAM/semantic_LIO_SAM/Log/*.csv
 .codex
 .codex/
 .catkin_workspace
+
+# Local datasets and offline figure generation stay off the remote.
+05/
+plot/

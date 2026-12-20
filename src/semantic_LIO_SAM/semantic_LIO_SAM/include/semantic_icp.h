@@ -16,6 +16,8 @@
 #include <vector>
 #include <array>
 #include <map>
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <type_traits>
 
@@ -42,7 +44,8 @@ POINT_CLOUD_REGISTER_POINT_STRUCT(PointXYZINormalLabel,
     (float, curvature, curvature)
 )
 
-// Ceres優化成本函數：語義感知的點對點距離
+// 固定對應下，語義懲罰是與位姿無關的常數，雅可比為 0，不會改變位姿更新。
+// runSemanticPointToPointICP 不使用這個代價；懲罰通過對應點選擇進入優化。
 struct SemanticPointToPointCost {
     SemanticPointToPointCost(const Eigen::Vector3d& source_point, 
                             const Eigen::Vector3d& target_point,
@@ -134,47 +137,55 @@ public:
         kdtree.setInputCloud(target);
         
         std::vector<int> nn_indices(1);
-        std::vector<float> nn_distances(1);
+        std::vector<float> nn_sqr_distances(1);
         
         for (size_t i = 0; i < source->size(); ++i) {
             const auto& src_point = source->points[i];
             
-            // 在目標點雲中搜索最近鄰
-            if (kdtree.nearestKSearch(src_point, 1, nn_indices, nn_distances) > 0) {
-                double distance = std::sqrt(nn_distances[0]);
-                
-                if (distance < max_distance) {
-                    const auto& tgt_point = target->points[nn_indices[0]];
-                    
-                    // 獲取語義標籤
-                    uint32_t src_label = getPointLabel(src_point);
-                    uint32_t tgt_label = getPointLabel(tgt_point);
-                    
-                    bool semantic_same = (src_label == tgt_label);
-                    
-                    // 計算語義誤差：語義相同為0，不同為semantic_weight
-                    double semantic_error = semantic_same ? 0.0 : semantic_weight_;
-                    
-                    // 總距離 = 幾何距離 + 語義誤差
-                    double total_distance = distance + semantic_error;
-                    
-                    // 根據總距離決定是否接受匹配
-                    bool accept_match = false;
-                    if (semantic_same) {
-                        accept_match = true;  // 語義相同，直接接受
-                    } else if (semantic_weight_ < 1.0) {
-                        accept_match = true;  // 語義權重較小，允許不同語義匹配
-                    }
-                    
-                    if (accept_match) {
-                        pcl::Correspondence corr;
-                        corr.index_query = i;
-                        corr.index_match = nn_indices[0];
-                        corr.distance = total_distance;  // 使用總距離（幾何+語義）
-                        correspondences.push_back(corr);
+            if (kdtree.nearestKSearch(src_point, 1, nn_indices, nn_sqr_distances) <= 0) {
+                continue;
+            }
+
+            const double nn_distance = std::sqrt(static_cast<double>(nn_sqr_distances[0]));
+            if (!(nn_distance < max_distance)) {
+                continue;
+            }
+
+            const uint32_t src_label = getPointLabel(src_point);
+            int best_index = nn_indices[0];
+            double best_cost = nn_distance;
+
+            // 幾何最近鄰已是同類時，它的聯合代價最小，無需再搜。
+            // 跨類時，半徑 nn_distance + semantic_weight 之外的點聯合代價只會更高。
+            if (src_label != getPointLabel(target->points[best_index]) && semantic_weight_ > 0.0) {
+                best_cost += semantic_weight_;
+                const double search_radius =
+                    std::min(max_distance, nn_distance + semantic_weight_) + 1e-6;
+                std::vector<int> radius_indices;
+                std::vector<float> radius_sqr_distances;
+                if (kdtree.radiusSearch(src_point, search_radius, radius_indices,
+                                        radius_sqr_distances) > 0) {
+                    for (size_t k = 0; k < radius_indices.size(); ++k) {
+                        const double geo = std::sqrt(static_cast<double>(radius_sqr_distances[k]));
+                        if (!(geo < max_distance)) {
+                            continue;
+                        }
+                        const uint32_t tgt_label = getPointLabel(target->points[radius_indices[k]]);
+                        const double semantic_error = (src_label == tgt_label) ? 0.0 : semantic_weight_;
+                        const double cost = geo + semantic_error;
+                        if (cost < best_cost) {
+                            best_cost = cost;
+                            best_index = radius_indices[k];
+                        }
                     }
                 }
             }
+
+            pcl::Correspondence corr;
+            corr.index_query = static_cast<int>(i);
+            corr.index_match = best_index;
+            corr.distance = best_cost;
+            correspondences.push_back(corr);
         }
     }
 
