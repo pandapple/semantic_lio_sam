@@ -1,5 +1,6 @@
 #include "preprocess.h"
 #include <algorithm>
+#include <cmath>
 
 #define RETURN0     0x00
 #define RETURN0AND1 0x10
@@ -25,6 +26,8 @@ Preprocess::Preprocess()
   smallp_intersect = 172.5;
   smallp_ratio = 1.2;
   given_offset_time = false;
+  vert_corr_cos = 1.0;
+  vert_corr_sin = 0.0;
 
   jump_up_limit = cos(jump_up_limit/180*M_PI);
   jump_down_limit = cos(jump_down_limit/180*M_PI);
@@ -40,6 +43,31 @@ void Preprocess::set(bool feat_en, int lid_type, double bld, int pfilt_num)
   lidar_type = lid_type;
   blind = bld;
   point_filter_num = pfilt_num;
+}
+
+void Preprocess::set_vertical_angle_correction(double angle_deg)
+{
+  const double angle_rad = angle_deg * M_PI / 180.0;
+  vert_corr_cos = std::cos(angle_rad);
+  vert_corr_sin = std::sin(angle_rad);
+}
+
+// KITTI HDL-64E 点云存在固定的垂直角偏差（CT-ICP、KISS-ICP 取 0.205 度）。
+// 等价于绕 axis = p x (0,0,1) 旋转，保持方位角和距离不变，只修改坐标，不影响点序和标签。
+void Preprocess::correct_vertical_angle(PointCloudXYZI &pl) const
+{
+  if (vert_corr_sin == 0.0) return;
+  for (auto &p : pl.points)
+  {
+    const double r_xy = std::hypot(static_cast<double>(p.x), static_cast<double>(p.y));
+    if (!(r_xy > 1e-9)) continue;
+    const double r_new = r_xy * vert_corr_cos - p.z * vert_corr_sin;
+    const double z_new = r_xy * vert_corr_sin + p.z * vert_corr_cos;
+    const double scale = r_new / r_xy;
+    p.x = static_cast<float>(p.x * scale);
+    p.y = static_cast<float>(p.y * scale);
+    p.z = static_cast<float>(z_new);
+  }
 }
 
 void Preprocess::process(const livox_ros_driver::CustomMsg::ConstPtr &msg, PointCloudXYZI::Ptr &pcl_out)
@@ -68,6 +96,7 @@ void Preprocess::process(const sensor_msgs::PointCloud2::ConstPtr &msg, PointClo
     printf("Error LiDAR Type");
     break;
   }
+  correct_vertical_angle(pl_surf);
   *pcl_out = pl_surf;
 }
 

@@ -3342,6 +3342,11 @@ int main(int argc, char **argv)
     nh.param<int>("preprocess/lidar_type", p_pre->lidar_type, AVIA);
     nh.param<int>("preprocess/scan_line", p_pre->N_SCANS, 16);
     nh.param<int>("preprocess/scan_rate", p_pre->SCAN_RATE, 10);
+    double vertical_angle_correction_deg = 0.0;
+    nh.param<double>("preprocess/vertical_angle_correction_deg", vertical_angle_correction_deg, 0.0);
+    p_pre->set_vertical_angle_correction(vertical_angle_correction_deg);
+    if (vertical_angle_correction_deg != 0.0)
+        ROS_INFO("LiDAR vertical angle correction: %.3f deg", vertical_angle_correction_deg);
     nh.param<int>("point_filter_num", p_pre->point_filter_num, 2);
     nh.param<bool>("feature_extract_enable", p_pre->feature_enabled, false);
     nh.param<bool>("runtime_pos_log_enable", runtime_pos_log, 0);

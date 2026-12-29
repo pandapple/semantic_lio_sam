@@ -27,3 +27,20 @@ src/semantic_LIO_SAM/semantic_LIO_SAM/Log/*.csv
 # Local datasets and offline figure generation stay off the remote.
 05/
 plot/
+
+# Ablation experiments, evaluation/plotting scripts and their results stay local.
+/KITTI_ablation*/
+/*消融实验方案*.txt
+ablation_engine
+ablation_engine.cpp
+eval_metrics.py
+summarize_results.py
+make_figures.py
+make_paper.py
+run_all.sh
+results_summary.txt
+run_records.csv
+diagnostics.csv
+table_5_*.csv
+traj_online.txt
+traj_final.txt

@@ -11,6 +11,7 @@ preprocess:
     scan_rate: 10                # only need to be set for velodyne, unit: Hz,
     timestamp_unit: 2            # the unit of time/t field in the PointCloud2 rostopic: 0-second, 1-milisecond, 2-microsecond, 3-nanosecond.
     blind: 2
+    vertical_angle_correction_deg: 0.205 # KITTI HDL-64E vertical angle correction in degrees (CT-ICP / KISS-ICP); 0 disables it
 
 mapping:
     acc_cov: 0.1
